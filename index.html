@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>loadstring化</title>
+<meta name="theme-color" content="#14181f">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #14181f; color: #e8ecf2; font-family: system-ui, sans-serif; }
+  main { max-width: 800px; margin: 0 auto; display: grid; gap: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  p.note { font-size: 13px; color: #8f9bad; margin: 0; line-height: 1.5; }
+  textarea { width: 100%; background: #1e2530; color: inherit; border: 1px solid #3a4658; border-radius: 8px; padding: 12px; font: 16px/1.5 ui-monospace, Menlo, monospace; }
+  #input { height: 34vh; }
+  #out { height: 24vh; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+  label { display: flex; gap: 8px; align-items: center; font-size: 14px; color: #b4bfce; }
+  label input { width: 20px; height: 20px; }
+  button { min-height: 48px; border: 0; border-radius: 8px; padding: 10px 16px; font: bold 16px system-ui, sans-serif; background: #ffc83d; color: #14181f; cursor: pointer; }
+  #copy { width: 100%; }
+  #status { min-height: 1.5em; margin: 0; color: #b4bfce; font-size: 14px; overflow-wrap: anywhere; }
+  #status.error { color: #ff9d8f; }
+  #result { display: grid; gap: 12px; }
+  #result[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>loadstring化</h1>
+  <p class="note">Luaコードを貼ると、中身を全部埋め込んだ1行の loadstring にする。URLもホスティングもいらない。</p>
+  <textarea id="input" placeholder="Luaのコードをそのまま貼る" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+  <label><input type="checkbox" id="mini" checked>コメントと空白を削る</label>
+  <button id="go">loadstringにする</button>
+  <p id="status" role="status"></p>
+  <section id="result" hidden>
+    <button id="copy">全部コピー</button>
+    <textarea id="out" readonly spellcheck="false"></textarea>
+  </section>
+</main>
+<script>
+  const el = function (id) { return document.getElementById(id); };
+  function setStatus(t, e) { el('status').textContent = t; el('status').className = e ? 'error' : ''; }
+
+  // ざっくり空白とコメントを削る(文字列の中身は残す)
+  function minify(src) {
+    let out = '', i = 0, n = src.length;
+    while (i < n) {
+      const c = src[i], c2 = src[i + 1];
+      if (c === '"' || c === "'") {
+        const q = c; out += c; i++;
+        while (i < n) {
+          out += src[i];
+          if (src[i] === '\\') { out += src[i + 1] || ''; i += 2; continue; }
+          if (src[i] === q) { i++; break; }
+          i++;
+        }
+        continue;
+      }
+      if (c === '[') {
+        const m = /^\[(=*)\[/.exec(src.slice(i));
+        if (m) {
+          const close = ']' + m[1] + ']';
+          const end = src.indexOf(close, i + m[0].length);
+          const stop = end === -1 ? n : end + close.length;
+          out += src.slice(i, stop); i = stop; continue;
+        }
+      }
+      if (c === '-' && c2 === '-') {
+        const m = /^--\[(=*)\[/.exec(src.slice(i));
+        if (m) {
+          const close = ']' + m[1] + ']';
+          const end = src.indexOf(close, i + m[0].length);
+          i = end === -1 ? n : end + close.length; continue;
+        }
+        while (i < n && src[i] !== '\n') i++;
+        continue;
+      }
+      out += c; i++;
+    }
+    return out.replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n+/g, '\n').trim();
+  }
+
+  function toLoadstring(src) {
+    if (el('mini').checked) src = minify(src);
+    const bytes = new TextEncoder().encode(src);
+    let esc = '';
+    for (let i = 0; i < bytes.length; i++) esc += '\\' + bytes[i];
+    return 'loadstring("' + esc + '")()';
+  }
+
+  function run() {
+    const src = el('input').value;
+    if (!src.trim()) { setStatus('先にコードを貼って', true); return; }
+    let out;
+    try { out = toLoadstring(src); }
+    catch (e) { setStatus('失敗: ' + e.message, true); return; }
+    el('out').value = out;
+    el('copy').textContent = '全部コピー';
+    setStatus('元' + src.length.toLocaleString() + '文字 → ' + out.length.toLocaleString() + '文字の1行');
+    el('result').hidden = false;
+  }
+
+  function copyAll() {
+    const c = el('out'); c.focus(); c.setSelectionRange(0, c.value.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    if (ok) return copied(true);
+    if (!navigator.clipboard) return copied(false);
+    navigator.clipboard.writeText(c.value).then(function () { copied(true); }, function () { copied(false); });
+  }
+  function copied(ok) {
+    el('copy').textContent = ok ? 'コピーした!' : '選択したから長押しでコピー';
+    setTimeout(function () { el('copy').textContent = '全部コピー'; }, 2500);
+  }
+
+  el('go').onclick = run;
+  el('copy').onclick = copyAll;
+</script>
+</body>
+</html>
